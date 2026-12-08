@@ -20,19 +20,21 @@ type DayState struct {
 	Customers []string
 }
 
-// DayResult is the outcome of one simulated day.
+// DayResult is the outcome of one simulated day for a single shop.
+// Demand adaptation is aggregated across shops by the caller via AdaptDemand.
 type DayResult struct {
 	Mutations []Mutation
 	Game      domain.Game
 	Shop      domain.Shop
 	Stock     map[int64]int
-	Demands   []domain.DemandModel
-	History   []domain.DemandHistoryEntry
+	Want      map[int64]int // units customers asked for, per product
+	Sold      map[int64]int // units actually sold, per product
 	Rules     []domain.AutomationRule
 	Events    []string
 }
 
-// SimulateDay advances one day: customer sales, auto-orders, rent and demand adaptation.
+// SimulateDay advances one day for one shop: customer sales, auto-orders and rent.
+// It does not touch demand weights; see AdaptDemand for the daily adaptation step.
 func SimulateDay(st DayState, rng *rand.Rand) DayResult {
 	res := DayResult{
 		Game:  st.Game,
@@ -44,9 +46,7 @@ func SimulateDay(st DayState, rng *rand.Rand) DayResult {
 	sort.Slice(products, func(i, j int) bool { return products[i].ID < products[j].ID })
 
 	sold := make(map[int64]int, len(products))
-	// constrained marks products whose sales were capped by available stock.
-	// Such days must not lower the demand weight: the customer wanted more.
-	constrained := make(map[int64]bool, len(products))
+	wantSum := make(map[int64]int, len(products))
 
 	// 1. Customer sales driven by adaptive demand.
 	for _, p := range products {
@@ -55,10 +55,8 @@ func SimulateDay(st DayState, rng *rand.Rand) DayResult {
 			continue
 		}
 		want := drawDemand(ExpectedDemand(d.BaseDemand, d.Weight), rng)
+		wantSum[p.ID] += want
 		stock := res.Stock[p.ID]
-		if want > stock {
-			constrained[p.ID] = true
-		}
 		qty := minInt(want, stock)
 		if qty <= 0 {
 			continue
@@ -118,26 +116,15 @@ func SimulateDay(st DayState, rng *rand.Rand) DayResult {
 		}
 	}
 
-	// 4. Demand adaptation based on how the day actually sold. Days capped by
-	// stock are skipped so an empty shelf never looks like falling demand.
-	for _, p := range products {
-		d, ok := st.Demands[p.ID]
-		if !ok {
-			continue
-		}
-		if constrained[p.ID] {
-			continue
-		}
-		updated, hist := UpdateDemand(d, sold[p.ID], st.Game.Day, domain.DefaultDemandAlpha)
-		res.Demands = append(res.Demands, updated)
-		res.History = append(res.History, hist)
-	}
-
+	res.Want = wantSum
+	res.Sold = sold
 	res.Game.Day = st.Game.Day + 1
 	return res
 }
 
-// SimulateDays runs several days in a row, carrying state forward.
+// SimulateDays runs several days in a row for a single shop, adapting demand
+// after each day. The API uses the per-shop SimulateDay + AdaptDemand directly
+// so that a multi-shop day adapts demand once per product.
 func SimulateDays(st DayState, days int, rng *rand.Rand) []DayResult {
 	if days <= 0 {
 		days = 1
@@ -147,12 +134,13 @@ func SimulateDays(st DayState, days int, rng *rand.Rand) []DayResult {
 	for i := 0; i < days; i++ {
 		r := SimulateDay(cur, rng)
 		out = append(out, r)
+		updated, _ := AdaptDemand(cur.Demands, r.Sold, r.Want, cur.Game.Day, domain.DefaultDemandAlpha)
 		cur = DayState{
 			Game:      r.Game,
 			Shop:      r.Shop,
 			Products:  cur.Products,
 			Stock:     r.Stock,
-			Demands:   mergeDemands(cur.Demands, r.Demands),
+			Demands:   mergeDemands(cur.Demands, updated),
 			Rules:     r.Rules,
 			Customers: cur.Customers,
 		}

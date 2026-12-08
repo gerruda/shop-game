@@ -302,7 +302,7 @@ func (s *Store) ListOperations(ctx context.Context, shopID int64, f OperationFil
 
 	var total int
 	if err := s.db.QueryRowContext(ctx,
-		"SELECT COUNT(*) FROM operation WHERE "+cond, args...).Scan(&total); err != nil {
+		"SELECT COUNT(*) FROM operation WHERE "+cond, args...).Scan(&total); err != nil { //nolint:gosec // cond is built from fixed snippets and placeholders
 		return nil, 0, err
 	}
 
@@ -317,7 +317,7 @@ func (s *Store) ListOperations(ctx context.Context, shopID int64, f OperationFil
 	if page <= 0 {
 		page = 1
 	}
-	q := "SELECT " + operationColumns + " FROM operation WHERE " + cond + " ORDER BY id DESC LIMIT ? OFFSET ?"
+	q := "SELECT " + operationColumns + " FROM operation WHERE " + cond + " ORDER BY id DESC LIMIT ? OFFSET ?" //nolint:gosec // cond is built from fixed snippets and placeholders
 	qargs := append(append([]any{}, args...), limit, (page-1)*limit)
 	rows, err := s.db.QueryContext(ctx, q, qargs...)
 	if err != nil {

@@ -312,8 +312,8 @@ func TestSimulateDay(t *testing.T) {
 	if res.Game.Day != 2 {
 		t.Errorf("day = %d, want 2", res.Game.Day)
 	}
-	if len(res.Demands) != 2 || len(res.History) != 2 {
-		t.Errorf("demand outputs: demands=%d history=%d", len(res.Demands), len(res.History))
+	if len(res.Want) != 2 || len(res.Sold) != 2 {
+		t.Errorf("demand aggregates: want=%d sold=%d", len(res.Want), len(res.Sold))
 	}
 	if len(res.Mutations) == 0 {
 		t.Fatal("expected at least one sale")
@@ -434,18 +434,26 @@ func TestSimulateDays(t *testing.T) {
 	}
 }
 
-func TestSimulateDayConstrainedStockDoesNotAdapt(t *testing.T) {
-	product := mkProduct(1, "Кофе", 30, 60)
-	st := DayState{
-		Game:     mkGame(0),
-		Shop:     mkShop(1000),
-		Products: []domain.Product{product},
-		Stock:    map[int64]int{1: 1},
-		Demands:  map[int64]domain.DemandModel{1: {ProductID: 1, BaseDemand: 10, Weight: 1, UpdatedDay: 1}},
+func TestAdaptDemandSkipsStockCappedDays(t *testing.T) {
+	demands := map[int64]domain.DemandModel{
+		1: {ProductID: 1, BaseDemand: 10, Weight: 1, UpdatedDay: 1},
 	}
-	res := SimulateDay(st, rand.New(rand.NewSource(2)))
-	if len(res.Demands) != 0 || len(res.History) != 0 {
-		t.Errorf("stock-capped day must not change demand weight: %+v", res.Demands)
+	// Wanted 7 but only 1 was sold: capped by stock, weight must stay untouched.
+	updated, history := AdaptDemand(demands, map[int64]int{1: 1}, map[int64]int{1: 7}, 1, domain.DefaultDemandAlpha)
+	if len(updated) != 0 || len(history) != 0 {
+		t.Fatalf("stock-capped day must not adapt: %+v", updated)
+	}
+	// When everything asked for was sold, demand adapts.
+	updated, history = AdaptDemand(demands, map[int64]int{1: 5}, map[int64]int{1: 5}, 2, domain.DefaultDemandAlpha)
+	if len(updated) != 1 || len(history) != 1 {
+		t.Fatalf("unconstrained day should adapt: %+v", updated)
+	}
+}
+
+func TestPlanSupplyRejectsHugeQuantity(t *testing.T) {
+	p := mkProduct(1, "Кофе", 30, 60)
+	if _, err := PlanSupply(mkShop(1_000_000), domain.Inventory{}, p, MaxQuantity+1, 1); err == nil {
+		t.Fatal("expected quantity rejection")
 	}
 }
 

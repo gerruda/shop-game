@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS inventory (
 CREATE TABLE IF NOT EXISTS operation (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     shop_id      INTEGER NOT NULL REFERENCES shop(id),
-    type         TEXT    NOT NULL CHECK (type IN ('supply', 'sale', 'expense', 'withdrawal', 'auto_order', 'transfer')),
+    type         TEXT    NOT NULL CHECK (type IN ('supply', 'sale', 'expense', 'withdrawal', 'auto_order')),
     product_id   INTEGER REFERENCES product(id),
     qty          INTEGER NOT NULL DEFAULT 0,
     unit_price   INTEGER NOT NULL DEFAULT 0,

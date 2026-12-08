@@ -26,7 +26,7 @@ func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	ctx := context.Background()
 
-	if err := os.MkdirAll(filepath.Dir(*dbPath), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(*dbPath), 0o750); err != nil {
 		logger.Error("create data directory", "err", err)
 		os.Exit(1)
 	}

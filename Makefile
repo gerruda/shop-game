@@ -51,12 +51,13 @@ vet:
 	$(GO) vet ./...
 
 lint:
+	@command -v golangci-lint >/dev/null 2>&1 || { echo "golangci-lint not installed; skipping (CI installs it)"; exit 0; }
 	golangci-lint run ./...
 
 tidy:
 	$(GO) mod tidy
 
-ci: fmt-check build vet test cover
+ci: fmt-check build vet lint cover
 
 clean:
 	rm -rf $(COVERDIR) bin

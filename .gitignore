@@ -37,3 +37,9 @@ coverage_e2e.out
 
 # local logs
 *.log
+
+# local tool binaries (golangci-lint via GOBIN)
+/.bin/
+
+# golangci-lint cache
+/.golangci-cache/

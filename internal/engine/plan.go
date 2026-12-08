@@ -1,6 +1,13 @@
 package engine
 
-import "shopgame/internal/domain"
+import (
+	"math"
+
+	"shopgame/internal/domain"
+)
+
+// MaxQuantity bounds a single stock operation so money math stays within int64.
+const MaxQuantity = 1_000_000
 
 // Mutation is one computed change to the game world. Engine returns the new
 // values as copies; the store persists them atomically.
@@ -18,6 +25,12 @@ func pidPtr(id int64) *int64 { return &id }
 func PlanSupply(shop domain.Shop, inv domain.Inventory, p domain.Product, qty, day int) (Mutation, error) {
 	if qty <= 0 {
 		return Mutation{}, newErr(CodeInvalidQuantity, "количество должно быть положительным, получено %d", qty)
+	}
+	if qty > MaxQuantity {
+		return Mutation{}, newErr(CodeInvalidQuantity, "количество слишком велико: %d (максимум %d)", qty, MaxQuantity)
+	}
+	if p.BuyPrice > 0 && int64(qty) > math.MaxInt64/p.BuyPrice {
+		return Mutation{}, newErr(CodeInvalidQuantity, "стоимость поставки переполняет счётчик")
 	}
 	cost := int64(qty) * p.BuyPrice
 	if shop.Money < cost {
@@ -54,6 +67,9 @@ func PlanAutoOrder(shop domain.Shop, inv domain.Inventory, p domain.Product, qty
 func PlanSale(shop domain.Shop, inv domain.Inventory, p domain.Product, qty, day int, counterparty string) (Mutation, error) {
 	if qty <= 0 {
 		return Mutation{}, newErr(CodeInvalidQuantity, "количество должно быть положительным, получено %d", qty)
+	}
+	if qty > MaxQuantity {
+		return Mutation{}, newErr(CodeInvalidQuantity, "количество слишком велико: %d (максимум %d)", qty, MaxQuantity)
 	}
 	if inv.Qty < qty {
 		return Mutation{}, withDetails(
@@ -112,8 +128,7 @@ func PlanExpense(shop domain.Shop, amount int64, day int, note string) (Mutation
 	newShop := shop
 	newShop.Money -= amount
 	op := domain.Operation{
-		ShopID: shop.ID, Type: domain.OpExpense,
-		Amount: -amount, Day: day, Note: note,
+		ShopID: shop.ID, Type: domain.OpExpense, Amount: -amount, Day: day, Note: note,
 	}
 	return Mutation{Operation: op, Shop: &newShop}, nil
 }

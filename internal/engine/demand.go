@@ -1,6 +1,10 @@
 package engine
 
-import "shopgame/internal/domain"
+import (
+	"sort"
+
+	"shopgame/internal/domain"
+)
 
 // ExpectedDemand is the number of units expected to sell on a day.
 func ExpectedDemand(base, weight float64) float64 {
@@ -50,4 +54,36 @@ func UpdateDemand(d domain.DemandModel, sold int, day int, alpha float64) (domai
 		WeightAfter:  newWeight,
 	}
 	return updated, hist
+}
+
+// AdaptDemand updates demand weights once per product for a whole game day.
+//
+// Sales and wanted quantities are aggregated across all shops, so a multi-shop
+// game gets exactly one history row per product per day. Products whose demand
+// exceeded available stock are skipped: an empty shelf must not look like
+// falling demand.
+func AdaptDemand(
+	demands map[int64]domain.DemandModel,
+	sold, want map[int64]int,
+	day int,
+	alpha float64,
+) (updated []domain.DemandModel, history []domain.DemandHistoryEntry) {
+	ids := make([]int64, 0, len(demands))
+	for id := range demands {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+
+	updated = make([]domain.DemandModel, 0, len(ids))
+	history = make([]domain.DemandHistoryEntry, 0, len(ids))
+	for _, id := range ids {
+		d := demands[id]
+		if want[id] > sold[id] {
+			continue // capped by stock, not by demand
+		}
+		u, h := UpdateDemand(d, sold[id], day, alpha)
+		updated = append(updated, u)
+		history = append(history, h)
+	}
+	return updated, history
 }

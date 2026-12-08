@@ -112,11 +112,22 @@ func (s *Server) handleOperations(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	page := queryInt(r, "page", 1)
+	if page < 1 {
+		page = 1
+	}
+	limit := queryInt(r, "limit", 50)
+	if limit < 1 {
+		limit = 20
+	}
+	if limit > 500 {
+		limit = 500
+	}
 	filter := store.OperationFilter{
 		Type:  domain.OperationType(r.URL.Query().Get("type")),
 		Query: r.URL.Query().Get("q"),
-		Page:  queryInt(r, "page", 1),
-		Limit: queryInt(r, "limit", 50),
+		Page:  page,
+		Limit: limit,
 	}
 	if pid, ok := queryInt64(r, "product"); ok {
 		filter.ProductID = &pid
@@ -149,6 +160,9 @@ type quantityRequest struct {
 
 func (s *Server) handleSupply(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	shopID, err := pathID(r, "id")
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "bad_id", err.Error(), nil)
@@ -186,15 +200,21 @@ func (s *Server) handleSupply(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	if _, err := s.store.Apply(ctx, store.Plan{Operation: m.Operation, Shop: m.Shop, Inventory: m.Inventory}); err != nil {
+	opID, err := s.store.Apply(ctx, store.Plan{Operation: m.Operation, Shop: m.Shop, Inventory: m.Inventory})
+	if err != nil {
 		s.fail(w, err)
 		return
 	}
+	m.Operation.ID = opID
+	m.Operation.CreatedAt = time.Now().UTC()
 	writeJSON(w, http.StatusOK, mutationResponse{Shop: *m.Shop, Inventory: m.Inventory, Operation: m.Operation})
 }
 
 func (s *Server) handleSale(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	shopID, err := pathID(r, "id")
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "bad_id", err.Error(), nil)
@@ -240,15 +260,21 @@ func (s *Server) handleSale(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	if _, err := s.store.Apply(ctx, store.Plan{Operation: m.Operation, Shop: m.Shop, Inventory: m.Inventory}); err != nil {
+	opID, err := s.store.Apply(ctx, store.Plan{Operation: m.Operation, Shop: m.Shop, Inventory: m.Inventory})
+	if err != nil {
 		s.fail(w, err)
 		return
 	}
+	m.Operation.ID = opID
+	m.Operation.CreatedAt = time.Now().UTC()
 	writeJSON(w, http.StatusOK, mutationResponse{Shop: *m.Shop, Inventory: m.Inventory, Operation: m.Operation})
 }
 
 func (s *Server) handleWithdraw(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	shopID, err := pathID(r, "id")
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "bad_id", err.Error(), nil)
@@ -276,15 +302,21 @@ func (s *Server) handleWithdraw(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	if _, err := s.store.Apply(ctx, store.Plan{Operation: m.Operation, Shop: m.Shop, Game: m.Game}); err != nil {
+	opID, err := s.store.Apply(ctx, store.Plan{Operation: m.Operation, Shop: m.Shop, Game: m.Game})
+	if err != nil {
 		s.fail(w, err)
 		return
 	}
+	m.Operation.ID = opID
+	m.Operation.CreatedAt = time.Now().UTC()
 	writeJSON(w, http.StatusOK, mutationResponse{Shop: *m.Shop, Game: m.Game, Operation: m.Operation})
 }
 
 func (s *Server) handleOpenShop(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	var req struct {
 		Name string `json:"name"`
 	}
@@ -326,6 +358,9 @@ func (s *Server) handleOpenShop(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleAdvanceDay(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	req := struct {
 		Days int   `json:"days"`
 		Seed int64 `json:"seed"`
@@ -334,17 +369,19 @@ func (s *Server) handleAdvanceDay(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad_request", err.Error(), nil)
 		return
 	}
-	if req.Days <= 0 {
-		req.Days = 1
+	if req.Days < 1 {
+		writeErr(w, http.StatusBadRequest, "bad_request", "days должно быть >= 1", nil)
+		return
 	}
 	if req.Days > 365 {
-		req.Days = 365
+		writeErr(w, http.StatusBadRequest, "bad_request", "days должно быть <= 365", nil)
+		return
 	}
 	var rng *rand.Rand
 	if req.Seed != 0 {
-		rng = rand.New(rand.NewSource(req.Seed))
+		rng = rand.New(rand.NewSource(req.Seed)) //nolint:gosec // game simulation, crypto strength not needed
 	} else {
-		rng = rand.New(rand.NewSource(time.Now().UnixNano()))
+		rng = rand.New(rand.NewSource(time.Now().UnixNano())) //nolint:gosec // game simulation, crypto strength not needed
 	}
 	customers, err := s.store.ListCustomers(ctx)
 	if err != nil {
@@ -365,6 +402,8 @@ func (s *Server) handleAdvanceDay(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, err)
 			return
 		}
+		soldAgg := make(map[int64]int, len(shops))
+		wantAgg := make(map[int64]int, len(shops))
 		for _, shop := range shops {
 			res, plans, err := s.simulateShopDay(ctx, *game, shop, rng, customers)
 			if err != nil {
@@ -378,12 +417,25 @@ func (s *Server) handleAdvanceDay(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			totalOps += len(res.Mutations)
+			for id, q := range res.Sold {
+				soldAgg[id] += q
+			}
+			for id, q := range res.Want {
+				wantAgg[id] += q
+			}
 			for _, e := range res.Events {
 				if len(events) < 200 {
 					events = append(events, e)
 				}
 			}
 		}
+
+		// Demand adaptation happens once per day and per product across all shops.
+		if err := s.adaptDemand(ctx, soldAgg, wantAgg, game.Day); err != nil {
+			s.fail(w, err)
+			return
+		}
+
 		game.Day++
 		if err := s.store.UpdateGame(ctx, game); err != nil {
 			s.fail(w, err)
@@ -436,23 +488,44 @@ func (s *Server) simulateShopDay(
 		Stock: stock, Demands: demandMap, Rules: rules, Customers: customers,
 	}, rng)
 
-	plans := make([]store.Plan, 0, len(res.Mutations)+len(res.Demands)+1)
+	plans := make([]store.Plan, 0, len(res.Mutations)+1)
 	for _, m := range res.Mutations {
 		plans = append(plans, store.Plan{
 			Operation: m.Operation, Shop: m.Shop, Inventory: m.Inventory, Game: m.Game, Rule: m.Rule,
 		})
 	}
 	plans = append(plans, store.Plan{Shop: &res.Shop})
-	for i := range res.Demands {
-		demand := res.Demands[i]
-		history := res.History[i]
-		plans = append(plans, store.Plan{Demand: &demand, DemandHistory: &history})
-	}
 	return res, plans, nil
+}
+
+// adaptDemand persists one demand adaptation for the whole day.
+func (s *Server) adaptDemand(ctx context.Context, sold, want map[int64]int, day int) error {
+	demands, err := s.store.ListDemandModels(ctx)
+	if err != nil {
+		return err
+	}
+	demandMap := make(map[int64]domain.DemandModel, len(demands))
+	for _, d := range demands {
+		demandMap[d.ProductID] = d
+	}
+	updated, history := engine.AdaptDemand(demandMap, sold, want, day, domain.DefaultDemandAlpha)
+	if len(updated) == 0 {
+		return nil
+	}
+	plans := make([]store.Plan, 0, len(updated))
+	for i := range updated {
+		demand := updated[i]
+		hist := history[i]
+		plans = append(plans, store.Plan{Demand: &demand, DemandHistory: &hist})
+	}
+	return s.store.ApplyAll(ctx, plans)
 }
 
 func (s *Server) handleUpgrade(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	game, err := s.store.GetGame(ctx)
 	if err != nil {
 		s.fail(w, err)
@@ -509,22 +582,43 @@ func (s *Server) handleListRules(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCreateRule(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	var req struct {
 		ShopID    int64 `json:"shop_id"`
 		ProductID int64 `json:"product_id"`
 		MinStock  int   `json:"min_stock"`
 		OrderQty  int   `json:"order_qty"`
-		Enabled   bool  `json:"enabled"`
+		Enabled   *bool `json:"enabled"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad_request", err.Error(), nil)
 		return
 	}
+	enabled := true
+	if req.Enabled != nil {
+		enabled = *req.Enabled
+	}
 	rule := &domain.AutomationRule{
 		ShopID: req.ShopID, ProductID: req.ProductID,
-		MinStock: req.MinStock, OrderQty: req.OrderQty, Enabled: req.Enabled,
+		MinStock: req.MinStock, OrderQty: req.OrderQty, Enabled: enabled,
 	}
-	id, err := s.store.InsertRule(r.Context(), rule)
+	if err := rule.Validate(); err != nil {
+		s.fail(w, err)
+		return
+	}
+	// Referenced entities must exist, otherwise SQLite reports an opaque FK error.
+	if _, err := s.store.GetShop(ctx, rule.ShopID); err != nil {
+		s.fail(w, err)
+		return
+	}
+	if _, err := s.store.GetProduct(ctx, rule.ProductID); err != nil {
+		s.fail(w, err)
+		return
+	}
+	id, err := s.store.InsertRule(ctx, rule)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -534,6 +628,9 @@ func (s *Server) handleCreateRule(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleUpdateRule(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	id, err := pathID(r, "id")
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "bad_id", err.Error(), nil)
@@ -560,6 +657,14 @@ func (s *Server) handleUpdateRule(w http.ResponseWriter, r *http.Request) {
 	rule.MinStock = req.MinStock
 	rule.OrderQty = req.OrderQty
 	rule.Enabled = req.Enabled
+	if _, err := s.store.GetShop(ctx, rule.ShopID); err != nil {
+		s.fail(w, err)
+		return
+	}
+	if _, err := s.store.GetProduct(ctx, rule.ProductID); err != nil {
+		s.fail(w, err)
+		return
+	}
 	if err := s.store.UpdateRule(ctx, rule); err != nil {
 		s.fail(w, err)
 		return
@@ -568,12 +673,20 @@ func (s *Server) handleUpdateRule(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDeleteRule(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	id, err := pathID(r, "id")
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "bad_id", err.Error(), nil)
 		return
 	}
-	if err := s.store.DeleteRule(r.Context(), id); err != nil {
+	if _, err := s.store.GetRule(ctx, id); err != nil {
+		s.fail(w, err)
+		return
+	}
+	if err := s.store.DeleteRule(ctx, id); err != nil {
 		s.fail(w, err)
 		return
 	}
@@ -626,6 +739,9 @@ func (s *Server) handleAdaptationHistory(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) handleResetAdaptation(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	if err := s.store.ResetDemand(r.Context()); err != nil {
 		s.fail(w, err)
 		return
@@ -637,6 +753,9 @@ func (s *Server) handleResetAdaptation(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	shopID, ok := queryInt64(r, "shop_id")
 	if !ok {
 		writeErr(w, http.StatusBadRequest, "bad_request", "требуется параметр shop_id", nil)

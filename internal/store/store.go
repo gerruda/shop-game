@@ -207,7 +207,7 @@ func (s *Store) ResetGame(ctx context.Context) error {
 		"demand_history", "demand_model", "automation_rule", "operation",
 		"inventory", "product", "shop", "customer", "supplier", "game",
 	} {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM "+table); err != nil {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM "+table); err != nil { //nolint:gosec // table comes from a fixed internal list
 			return fmt.Errorf("reset %s: %w", table, err)
 		}
 	}

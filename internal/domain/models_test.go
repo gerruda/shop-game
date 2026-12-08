@@ -50,7 +50,7 @@ func TestStageLabel(t *testing.T) {
 }
 
 func TestOperationType(t *testing.T) {
-	valid := []OperationType{OpSupply, OpSale, OpExpense, OpWithdrawal, OpAutoOrder, OpTransfer}
+	valid := []OperationType{OpSupply, OpSale, OpExpense, OpWithdrawal, OpAutoOrder}
 	for _, o := range valid {
 		if !o.Valid() {
 			t.Errorf("%q should be valid", o)
@@ -70,7 +70,7 @@ func TestOperationType(t *testing.T) {
 			t.Errorf("%q should be countable", o)
 		}
 	}
-	for _, o := range []OperationType{OpExpense, OpWithdrawal, OpTransfer} {
+	for _, o := range []OperationType{OpExpense, OpWithdrawal} {
 		if o.IsCountable() {
 			t.Errorf("%q should not be countable", o)
 		}

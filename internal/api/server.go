@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 
 	"shopgame/internal/domain"
@@ -17,9 +18,14 @@ import (
 )
 
 // Server wires HTTP routes to the store and engine.
+//
+// mu serialises read-compute-write mutations (supply, sale, withdrawal,
+// simulation...). SQLite allows a single writer, and without the lock two
+// concurrent requests could read the same money and produce a broken ledger.
 type Server struct {
 	store *store.Store
 	log   *slog.Logger
+	mu    sync.Mutex
 }
 
 // New builds the HTTP handler for the game. When logger is nil the default is used.

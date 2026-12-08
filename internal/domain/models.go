@@ -68,14 +68,12 @@ const (
 	OpWithdrawal OperationType = "withdrawal"
 	// OpAutoOrder is a supply created by an automation rule.
 	OpAutoOrder OperationType = "auto_order"
-	// OpTransfer moves money between two shops (used at the network stage).
-	OpTransfer OperationType = "transfer"
 )
 
 // Valid reports whether t is a known operation type.
 func (t OperationType) Valid() bool {
 	switch t {
-	case OpSupply, OpSale, OpExpense, OpWithdrawal, OpAutoOrder, OpTransfer:
+	case OpSupply, OpSale, OpExpense, OpWithdrawal, OpAutoOrder:
 		return true
 	default:
 		return false
