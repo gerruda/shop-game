@@ -1,0 +1,36 @@
+# Go build artifacts
+/bin/
+*.exe
+*.test
+*.out
+
+# Local Go caches (sandbox helper scripts/dev-env.sh)
+/.gomodcache/
+/.gocache/
+coverage/
+
+# Coverage
+coverage.out
+coverage_unit.out
+coverage_integration.out
+coverage_e2e.out
+*.coverprofile
+
+# Data / runtime
+/data/
+*.db
+*.db-wal
+*.db-shm
+
+# Env / secrets
+.env
+.env.*
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Screenshots (keep them out of repo unless explicitly wanted)
+# screenshots/
