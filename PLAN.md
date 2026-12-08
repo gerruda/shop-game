@@ -97,9 +97,9 @@
 - `POST /api/game/advance-day` `{days}`.
 - `GET/POST/PUT/DELETE /api/automation-rules`.
 - `POST /api/adaptation/reset`.
-- `GET  /api/reports/period?from=&to=` — отчёт и сверка.
+- `GET  /api/reports/period?shop_id=&from=&to=` — отчёт и сверка по магазину.
 
-Все ответы — JSON; ошибки — HTTP-коды + `{error: "...", detail: ...}`.
+Все ответы — JSON; ошибки — HTTP-коды + `{error: "<код>", message: "...", details: {...}}`.
 
 ## 8. Хранилище
 

@@ -14,7 +14,6 @@ const OP_LABELS = {
   expense: 'Расход',
   withdrawal: 'Забрано себе',
   auto_order: 'Автозаказ',
-  transfer: 'Перевод',
 };
 
 async function api(method, path, body) {
@@ -37,6 +36,26 @@ function toast(message, kind = 'info') {
   el.className = `toast ${kind}`;
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => el.classList.add('hidden'), 4500);
+}
+
+// withBusy disables a button while its async action runs.
+async function withBusy(btn, fn) {
+  if (btn) {
+    btn.disabled = true;
+    btn.dataset.label = btn.textContent;
+    btn.textContent = '…';
+  }
+  try {
+    return await fn();
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      if (btn.dataset.label) {
+        btn.textContent = btn.dataset.label;
+        delete btn.dataset.label;
+      }
+    }
+  }
 }
 
 const state = {
@@ -101,6 +120,8 @@ function switchTab(tab) {
 async function render() {
   renderBadges();
   const tab = state.tab;
+  const section = $('#tab-' + tab);
+  if (section) section.innerHTML = '<div class="loading">Загрузка…</div>';
   try {
     if (tab === 'dashboard') await renderDashboard();
     else if (tab === 'shop') await renderShop();
@@ -206,39 +227,45 @@ async function renderDashboard() {
 }
 
 async function doUpgrade() {
-  try {
-    const res = await api('POST', '/api/game/upgrade');
-    toast('Новый этап: ' + res.stage_label, 'success');
-    await loadState();
-    await render();
-  } catch (err) {
-    toast(err.message, 'error');
-  }
+  await withBusy($('#upgradeBtn'), async () => {
+    try {
+      const res = await api('POST', '/api/game/upgrade');
+      toast('Новый этап: ' + res.stage_label, 'success');
+      await loadState();
+      await render();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  });
 }
 
 async function doAdvance() {
   const days = Number($('#daysInput').value || 1);
-  try {
-    const res = await api('POST', '/api/game/advance-day', { days });
-    state.lastEvents = res.events || [];
-    toast(`Прошло дней: ${res.days}, операций: ${res.operations}`, 'success');
-    await loadState();
-    await render();
-  } catch (err) {
-    toast(err.message, 'error');
-  }
+  await withBusy($('#advanceBtn'), async () => {
+    try {
+      const res = await api('POST', '/api/game/advance-day', { days });
+      state.lastEvents = res.events || [];
+      toast(`Прошло дней: ${res.days}, операций: ${res.operations}`, 'success');
+      await loadState();
+      await render();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  });
 }
 
 async function doOpenShop() {
   const name = $('#newShopName').value.trim();
-  try {
-    await api('POST', '/api/shops', { name });
-    toast('Магазин открыт', 'success');
-    await loadState();
-    await render();
-  } catch (err) {
-    toast(err.message, 'error');
-  }
+  await withBusy($('#openShopBtn'), async () => {
+    try {
+      await api('POST', '/api/shops', { name });
+      toast('Магазин открыт', 'success');
+      await loadState();
+      await render();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  });
 }
 
 /* -------------------------------------------------------------------- shop */
@@ -289,7 +316,7 @@ async function renderShop() {
         <thead>
           <tr><th>Товар</th><th>Ед.</th><th class="num">Остаток</th><th class="num">Закупка</th><th class="num">Цена</th><th>Поставка</th><th>Продажа</th></tr>
         </thead>
-        <tbody>${rows || ''}</tbody>
+        <tbody>${rows || '<tr><td colspan="7"><div class="empty">Остатков пока нет — примите поставку</div></td></tr>'}</tbody>
       </table>
     </div>
     <div class="section card">
@@ -306,37 +333,41 @@ async function renderShop() {
     render();
   });
   $$('[data-action]').forEach((btn) => {
-    btn.addEventListener('click', () => doStockAction(btn.dataset.action, Number(btn.dataset.pid)));
+    btn.addEventListener('click', () => doStockAction(btn.dataset.action, Number(btn.dataset.pid), btn));
   });
   const withdrawBtn = $('#withdrawBtn');
-  if (withdrawBtn) withdrawBtn.addEventListener('click', doWithdraw);
+  if (withdrawBtn) withdrawBtn.addEventListener('click', () => doWithdraw(withdrawBtn));
 }
 
-async function doStockAction(kind, productId) {
+async function doStockAction(kind, productId, btn) {
   const shop = currentShop();
   const inputId = (kind === 'supply' ? 'sup-' : 'sale-') + productId;
   const qty = Number($('#' + inputId).value || 0);
-  try {
-    await api('POST', `/api/shops/${shop.id}/${kind}`, { product_id: productId, qty });
-    toast(kind === 'supply' ? 'Поставка оформлена' : 'Продажа оформлена', 'success');
-    await loadState();
-    await render();
-  } catch (err) {
-    toast(err.message, 'error');
-  }
+  await withBusy(btn, async () => {
+    try {
+      await api('POST', `/api/shops/${shop.id}/${kind}`, { product_id: productId, qty });
+      toast(kind === 'supply' ? 'Поставка оформлена' : 'Продажа оформлена', 'success');
+      await loadState();
+      await render();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  });
 }
 
-async function doWithdraw() {
+async function doWithdraw(btn) {
   const shop = currentShop();
   const amount = Number($('#withdrawAmount').value || 0);
-  try {
-    await api('POST', `/api/shops/${shop.id}/withdraw`, { amount });
-    toast('Деньги забраны', 'success');
-    await loadState();
-    await render();
-  } catch (err) {
-    toast(err.message, 'error');
-  }
+  await withBusy(btn, async () => {
+    try {
+      await api('POST', `/api/shops/${shop.id}/withdraw`, { amount });
+      toast('Деньги забраны', 'success');
+      await loadState();
+      await render();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  });
 }
 
 /* -------------------------------------------------------------- operations */
@@ -448,7 +479,7 @@ async function renderReport() {
   const reconClass = rep.reconciled ? 'good' : 'bad';
   const reconText = rep.reconciled
     ? `Сходится: ${rub(rep.computed_money)} = ${rub(rep.current_money)}`
-    : `РаСхождение: расчёт ${rub(rep.computed_money)}, факт ${rub(rep.current_money)}`;
+    : `Расхождение: расчёт ${rub(rep.computed_money)}, факт ${rub(rep.current_money)}`;
 
   sec.innerHTML = `
     <h1>Отчёт за период</h1>
@@ -527,56 +558,62 @@ async function renderAutomation() {
     </div>`;
 
   $$('[data-toggle]').forEach((btn) => {
-    btn.addEventListener('click', () => toggleRule(Number(btn.dataset.toggle), rules));
+    btn.addEventListener('click', () => toggleRule(Number(btn.dataset.toggle), rules, btn));
   });
   $$('[data-del]').forEach((btn) => {
-    btn.addEventListener('click', () => deleteRule(Number(btn.dataset.del)));
+    btn.addEventListener('click', () => deleteRule(Number(btn.dataset.del), btn));
   });
-  $('#ruleCreate').addEventListener('click', createRule);
+  $('#ruleCreate').addEventListener('click', () => createRule($('#ruleCreate')));
 }
 
-async function createRule() {
+async function createRule(btn) {
   const shop = currentShop();
-  try {
-    await api('POST', '/api/automation-rules', {
-      shop_id: shop.id,
-      product_id: Number($('#ruleProduct').value),
-      min_stock: Number($('#ruleMin').value),
-      order_qty: Number($('#ruleQty').value),
-      enabled: $('#ruleEnabled').checked,
-    });
-    toast('Правило добавлено', 'success');
-    await render();
-  } catch (err) {
-    toast(err.message, 'error');
-  }
+  await withBusy(btn, async () => {
+    try {
+      await api('POST', '/api/automation-rules', {
+        shop_id: shop.id,
+        product_id: Number($('#ruleProduct').value),
+        min_stock: Number($('#ruleMin').value),
+        order_qty: Number($('#ruleQty').value),
+        enabled: $('#ruleEnabled').checked,
+      });
+      toast('Правило добавлено', 'success');
+      await render();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  });
 }
 
-async function toggleRule(id, rules) {
+async function toggleRule(id, rules, btn) {
   const rule = rules.find((r) => r.id === id);
   if (!rule) return;
-  try {
-    await api('PUT', '/api/automation-rules/' + id, {
-      shop_id: rule.shop_id,
-      product_id: rule.product_id,
-      min_stock: rule.min_stock,
-      order_qty: rule.order_qty,
-      enabled: !rule.enabled,
-    });
-    await render();
-  } catch (err) {
-    toast(err.message, 'error');
-  }
+  await withBusy(btn, async () => {
+    try {
+      await api('PUT', '/api/automation-rules/' + id, {
+        shop_id: rule.shop_id,
+        product_id: rule.product_id,
+        min_stock: rule.min_stock,
+        order_qty: rule.order_qty,
+        enabled: !rule.enabled,
+      });
+      await render();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  });
 }
 
-async function deleteRule(id) {
-  try {
-    await api('DELETE', '/api/automation-rules/' + id);
-    toast('Правило удалено');
-    await render();
-  } catch (err) {
-    toast(err.message, 'error');
-  }
+async function deleteRule(id, btn) {
+  await withBusy(btn, async () => {
+    try {
+      await api('DELETE', '/api/automation-rules/' + id);
+      toast('Правило удалено');
+      await render();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  });
 }
 
 /* --------------------------------------------------------------- adaptation */
