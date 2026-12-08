@@ -434,6 +434,21 @@ func TestSimulateDays(t *testing.T) {
 	}
 }
 
+func TestSimulateDayConstrainedStockDoesNotAdapt(t *testing.T) {
+	product := mkProduct(1, "Кофе", 30, 60)
+	st := DayState{
+		Game:     mkGame(0),
+		Shop:     mkShop(1000),
+		Products: []domain.Product{product},
+		Stock:    map[int64]int{1: 1},
+		Demands:  map[int64]domain.DemandModel{1: {ProductID: 1, BaseDemand: 10, Weight: 1, UpdatedDay: 1}},
+	}
+	res := SimulateDay(st, rand.New(rand.NewSource(2)))
+	if len(res.Demands) != 0 || len(res.History) != 0 {
+		t.Errorf("stock-capped day must not change demand weight: %+v", res.Demands)
+	}
+}
+
 func TestDrawDemandBounds(t *testing.T) {
 	rng := rand.New(rand.NewSource(3))
 	for i := 0; i < 200; i++ {

@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>От ларька до торговой сети</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-icon">🏪</span><span>Ларёк → Сеть</span></div>
+      <nav id="nav">
+        <button data-tab="dashboard" class="active">Дашборд</button>
+        <button data-tab="shop">Магазин</button>
+        <button data-tab="operations">Операции</button>
+        <button data-tab="report">Отчёт</button>
+        <button data-tab="automation">Автоматизация</button>
+        <button data-tab="adaptation">Адаптация</button>
+      </nav>
+      <div class="sidebar-footer">
+        <span id="stageBadge" class="badge">—</span>
+        <span id="dayBadge" class="badge muted">День —</span>
+      </div>
+    </aside>
+    <main class="content">
+      <div id="toast" class="toast hidden"></div>
+      <section id="tab-dashboard" class="tab active"></section>
+      <section id="tab-shop" class="tab"></section>
+      <section id="tab-operations" class="tab"></section>
+      <section id="tab-report" class="tab"></section>
+      <section id="tab-automation" class="tab"></section>
+      <section id="tab-adaptation" class="tab"></section>
+    </main>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

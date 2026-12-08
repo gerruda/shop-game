@@ -14,6 +14,7 @@ import (
 
 	"shopgame/internal/api"
 	"shopgame/internal/store"
+	"shopgame/internal/web"
 )
 
 func main() {
@@ -44,9 +45,15 @@ func main() {
 		logger.Info("game reset to initial state")
 	}
 
+	apiHandler := api.New(st, logger)
+	root := http.NewServeMux()
+	root.Handle("/api/", apiHandler)
+	root.Handle("/healthz", apiHandler)
+	root.Handle("/", web.Handler())
+
 	srv := &http.Server{
 		Addr:              *addr,
-		Handler:           api.New(st, logger),
+		Handler:           root,
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

@@ -34,3 +34,6 @@ coverage_e2e.out
 
 # Screenshots (keep them out of repo unless explicitly wanted)
 # screenshots/
+
+# local logs
+*.log

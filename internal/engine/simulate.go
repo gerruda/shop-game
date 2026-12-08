@@ -44,6 +44,9 @@ func SimulateDay(st DayState, rng *rand.Rand) DayResult {
 	sort.Slice(products, func(i, j int) bool { return products[i].ID < products[j].ID })
 
 	sold := make(map[int64]int, len(products))
+	// constrained marks products whose sales were capped by available stock.
+	// Such days must not lower the demand weight: the customer wanted more.
+	constrained := make(map[int64]bool, len(products))
 
 	// 1. Customer sales driven by adaptive demand.
 	for _, p := range products {
@@ -53,6 +56,9 @@ func SimulateDay(st DayState, rng *rand.Rand) DayResult {
 		}
 		want := drawDemand(ExpectedDemand(d.BaseDemand, d.Weight), rng)
 		stock := res.Stock[p.ID]
+		if want > stock {
+			constrained[p.ID] = true
+		}
 		qty := minInt(want, stock)
 		if qty <= 0 {
 			continue
@@ -112,10 +118,14 @@ func SimulateDay(st DayState, rng *rand.Rand) DayResult {
 		}
 	}
 
-	// 4. Demand adaptation based on how the day actually sold.
+	// 4. Demand adaptation based on how the day actually sold. Days capped by
+	// stock are skipped so an empty shelf never looks like falling demand.
 	for _, p := range products {
 		d, ok := st.Demands[p.ID]
 		if !ok {
+			continue
+		}
+		if constrained[p.ID] {
 			continue
 		}
 		updated, hist := UpdateDemand(d, sold[p.ID], st.Game.Day, domain.DefaultDemandAlpha)

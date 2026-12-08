@@ -211,6 +211,10 @@ func (s *Store) ResetGame(ctx context.Context) error {
 			return fmt.Errorf("reset %s: %w", table, err)
 		}
 	}
+	// Restart AUTOINCREMENT sequences so a reset game has stable ids (1,2,3...).
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sqlite_sequence`); err != nil {
+		return fmt.Errorf("reset sequences: %w", err)
+	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
