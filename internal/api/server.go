@@ -10,10 +10,10 @@ import (
 	"net/http"
 	"strconv"
 	"sync"
-	"time"
 
 	"shopgame/internal/domain"
 	"shopgame/internal/engine"
+	"shopgame/internal/obs"
 	"shopgame/internal/store"
 )
 
@@ -23,18 +23,23 @@ import (
 // simulation...). SQLite allows a single writer, and without the lock two
 // concurrent requests could read the same money and produce a broken ledger.
 type Server struct {
-	store *store.Store
-	log   *slog.Logger
-	mu    sync.Mutex
+	store   *store.Store
+	log     *slog.Logger
+	metrics *obs.Metrics
+	mu      sync.Mutex
 }
 
-// New builds the HTTP handler for the game. When logger is nil the default is used.
-func New(st *store.Store, logger *slog.Logger) http.Handler {
+// New builds the HTTP handler for the game. Nil logger and metrics fall back to
+// defaults, so tests can construct a handler without extra wiring.
+func New(st *store.Store, logger *slog.Logger, metrics *obs.Metrics) http.Handler {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	s := &Server{store: st, log: logger}
-	return s.withLogging(s.routes())
+	if metrics == nil {
+		metrics = obs.NewMetrics()
+	}
+	s := &Server{store: st, log: logger, metrics: metrics}
+	return s.routes()
 }
 
 func (s *Server) routes() http.Handler {
@@ -93,18 +98,22 @@ func writeErr(w http.ResponseWriter, status int, code, message string, details a
 func (s *Server) fail(w http.ResponseWriter, err error) {
 	var opErr *engine.OpError
 	if errors.As(err, &opErr) {
+		s.metrics.Errors.Inc(opErr.Code)
 		writeErr(w, http.StatusBadRequest, opErr.Code, opErr.Message, opErr.Details)
 		return
 	}
 	if errors.Is(err, store.ErrNotFound) {
+		s.metrics.Errors.Inc("not_found")
 		writeErr(w, http.StatusNotFound, "not_found", "объект не найден", nil)
 		return
 	}
 	var ve *domain.ValidationError
 	if errors.As(err, &ve) {
+		s.metrics.Errors.Inc("validation")
 		writeErr(w, http.StatusBadRequest, "validation", ve.Error(), nil)
 		return
 	}
+	s.metrics.Errors.Inc("internal")
 	s.log.Error("request failed", "err", err)
 	writeErr(w, http.StatusInternalServerError, "internal", "внутренняя ошибка сервера", nil)
 }
@@ -162,25 +171,4 @@ func queryInt64(r *http.Request, name string) (int64, bool) {
 		return 0, false
 	}
 	return v, true
-}
-
-func (s *Server) withLogging(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		start := time.Now()
-		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
-		next.ServeHTTP(rec, r)
-		s.log.Debug("http request",
-			"method", r.Method, "path", r.URL.Path,
-			"status", rec.status, "duration", time.Since(start).String())
-	})
-}
-
-type statusRecorder struct {
-	http.ResponseWriter
-	status int
-}
-
-func (r *statusRecorder) WriteHeader(code int) {
-	r.status = code
-	r.ResponseWriter.WriteHeader(code)
 }

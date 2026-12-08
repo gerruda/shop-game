@@ -9,6 +9,7 @@ import (
 
 	"shopgame/internal/domain"
 	"shopgame/internal/engine"
+	"shopgame/internal/obs"
 	"shopgame/internal/store"
 )
 
@@ -207,6 +208,15 @@ func (s *Server) handleSupply(w http.ResponseWriter, r *http.Request) {
 	}
 	m.Operation.ID = opID
 	m.Operation.CreatedAt = time.Now().UTC()
+	s.metrics.Operations.Inc(string(m.Operation.Type))
+	s.log.InfoContext(ctx, "operation applied",
+		"request_id", obs.RequestID(ctx),
+		"type", string(m.Operation.Type),
+		"shop_id", m.Operation.ShopID,
+		"product_id", req.ProductID,
+		"qty", req.Qty,
+		"amount", m.Operation.Amount,
+	)
 	writeJSON(w, http.StatusOK, mutationResponse{Shop: *m.Shop, Inventory: m.Inventory, Operation: m.Operation})
 }
 
@@ -267,6 +277,15 @@ func (s *Server) handleSale(w http.ResponseWriter, r *http.Request) {
 	}
 	m.Operation.ID = opID
 	m.Operation.CreatedAt = time.Now().UTC()
+	s.metrics.Operations.Inc(string(m.Operation.Type))
+	s.log.InfoContext(ctx, "operation applied",
+		"request_id", obs.RequestID(ctx),
+		"type", string(m.Operation.Type),
+		"shop_id", m.Operation.ShopID,
+		"product_id", req.ProductID,
+		"qty", req.Qty,
+		"amount", m.Operation.Amount,
+	)
 	writeJSON(w, http.StatusOK, mutationResponse{Shop: *m.Shop, Inventory: m.Inventory, Operation: m.Operation})
 }
 
@@ -309,6 +328,13 @@ func (s *Server) handleWithdraw(w http.ResponseWriter, r *http.Request) {
 	}
 	m.Operation.ID = opID
 	m.Operation.CreatedAt = time.Now().UTC()
+	s.metrics.Operations.Inc(string(m.Operation.Type))
+	s.log.InfoContext(ctx, "operation applied",
+		"request_id", obs.RequestID(ctx),
+		"type", string(m.Operation.Type),
+		"shop_id", m.Operation.ShopID,
+		"amount", m.Operation.Amount,
+	)
 	writeJSON(w, http.StatusOK, mutationResponse{Shop: *m.Shop, Game: m.Game, Operation: m.Operation})
 }
 
@@ -351,6 +377,9 @@ func (s *Server) handleOpenShop(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	s.metrics.Events.Inc("open_shop")
+	s.log.InfoContext(ctx, "shop opened", "request_id", obs.RequestID(ctx),
+		"shop_id", shop.ID, "name", shop.Name)
 	writeJSON(w, http.StatusCreated, map[string]any{"shop": shop, "game": game})
 }
 
@@ -447,6 +476,13 @@ func (s *Server) handleAdvanceDay(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	s.metrics.SimulatedDays.Add(uint64(req.Days))
+	s.log.InfoContext(ctx, "simulation finished",
+		"request_id", obs.RequestID(ctx),
+		"days", req.Days,
+		"operations", totalOps,
+		"day", final.Day,
+	)
 	writeJSON(w, http.StatusOK, advanceDayResponse{
 		Days: req.Days, Day: final.Day, Operations: totalOps, Events: events,
 	})
@@ -559,6 +595,9 @@ func (s *Server) handleUpgrade(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	s.metrics.Events.Inc("upgrade")
+	s.log.InfoContext(ctx, "stage upgraded", "request_id", obs.RequestID(ctx),
+		"stage", string(newStage), "day", game.Day)
 	writeJSON(w, http.StatusOK, map[string]any{"game": game, "stage_label": newStage.Label()})
 }
 
@@ -623,6 +662,7 @@ func (s *Server) handleCreateRule(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	s.metrics.Events.Inc("rule_created")
 	writeJSON(w, http.StatusCreated, map[string]any{"id": id, "rule": rule})
 }
 
@@ -669,6 +709,7 @@ func (s *Server) handleUpdateRule(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	s.metrics.Events.Inc("rule_updated")
 	writeJSON(w, http.StatusOK, rule)
 }
 
@@ -690,6 +731,7 @@ func (s *Server) handleDeleteRule(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	s.metrics.Events.Inc("rule_deleted")
 	writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
 }
 
@@ -746,6 +788,7 @@ func (s *Server) handleResetAdaptation(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	s.metrics.Events.Inc("adaptation_reset")
 	writeJSON(w, http.StatusOK, map[string]bool{"reset": true})
 }
 

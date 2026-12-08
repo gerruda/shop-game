@@ -13,6 +13,7 @@ import (
 
 	"shopgame/internal/api"
 	"shopgame/internal/domain"
+	"shopgame/internal/obs"
 	"shopgame/internal/store"
 )
 
@@ -24,7 +25,7 @@ func newTestAPI(t *testing.T) (*store.Store, http.Handler) {
 		t.Fatalf("open store: %v", err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	return st, api.New(st, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	return st, api.New(st, slog.New(slog.NewTextHandler(io.Discard, nil)), obs.NewMetrics())
 }
 
 func doJSON(h http.Handler, method, path string, body any) *httptest.ResponseRecorder {

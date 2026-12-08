@@ -10,9 +10,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"shopgame/internal/api"
+	"shopgame/internal/obs"
 	"shopgame/internal/store"
 )
 
@@ -31,9 +33,61 @@ func newClient(t *testing.T) *client {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 
-	srv := httptest.NewServer(api.New(st, slog.New(slog.NewTextHandler(io.Discard, nil))))
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	metrics := obs.NewMetrics()
+	apiHandler := api.New(st, logger, metrics)
+
+	root := http.NewServeMux()
+	root.Handle("/api/", apiHandler)
+	root.Handle("/healthz", apiHandler)
+	root.Handle("/metrics", metrics.Handler())
+
+	srv := httptest.NewServer(obs.Middleware(logger, metrics, root))
 	t.Cleanup(srv.Close)
 	return &client{t: t, base: srv.URL, hc: srv.Client()}
+}
+
+func TestMetricsAndRequestID(t *testing.T) {
+	c := newClient(t)
+	c.must("POST", "/api/shops/1/supply", map[string]any{"product_id": 1, "qty": 2}, nil)
+
+	// Every response carries a request id.
+	req, err := http.NewRequest("GET", c.base+"/api/state", http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := c.hc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requestID := resp.Header.Get("X-Request-ID")
+	_ = resp.Body.Close()
+	if requestID == "" {
+		t.Error("X-Request-ID header is missing")
+	}
+
+	// Prometheus exposition includes HTTP and business metrics.
+	code, body := c.do("GET", "/metrics", nil)
+	if code != http.StatusOK {
+		t.Fatalf("/metrics status = %d", code)
+	}
+	text := string(body)
+	for _, want := range []string{
+		"# TYPE shop_http_requests_total counter",
+		"shop_http_request_duration_seconds_bucket",
+		`shop_operations_total{type="supply"} 1`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("/metrics is missing %q", want)
+		}
+	}
+
+	// Simulated days are counted too.
+	c.must("POST", "/api/game/advance-day", map[string]any{"days": 2, "seed": 1}, nil)
+	_, body = c.do("GET", "/metrics", nil)
+	if !strings.Contains(string(body), "shop_simulated_days_total 2") {
+		t.Errorf("/metrics is missing simulated days counter")
+	}
 }
 
 func (c *client) do(method, path string, body any) (int, []byte) {

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"shopgame/internal/api"
+	"shopgame/internal/obs"
 	"shopgame/internal/store"
 	"shopgame/internal/web"
 )
@@ -23,7 +24,8 @@ func main() {
 	reset := flag.Bool("reset", false, "reset the game before starting")
 	flag.Parse()
 
-	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	logger := obs.NewLogger(slog.LevelInfo)
+	metrics := obs.NewMetrics()
 	ctx := context.Background()
 
 	if err := os.MkdirAll(filepath.Dir(*dbPath), 0o750); err != nil {
@@ -45,15 +47,16 @@ func main() {
 		logger.Info("game reset to initial state")
 	}
 
-	apiHandler := api.New(st, logger)
+	apiHandler := api.New(st, logger, metrics)
 	root := http.NewServeMux()
 	root.Handle("/api/", apiHandler)
 	root.Handle("/healthz", apiHandler)
+	root.Handle("/metrics", metrics.Handler())
 	root.Handle("/", web.Handler())
 
 	srv := &http.Server{
 		Addr:              *addr,
-		Handler:           root,
+		Handler:           obs.Middleware(logger, metrics, root),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

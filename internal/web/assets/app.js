@@ -82,12 +82,17 @@ async function init() {
   $$('#nav button').forEach((btn) => {
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
   });
+  const helpBtn = $('#helpBtn');
+  if (helpBtn) helpBtn.addEventListener('click', () => startTour());
   try {
     await loadState();
   } catch (err) {
     toast(err.message, 'error');
   }
   await render();
+  if (!tourSeen()) {
+    await startTour();
+  }
 }
 
 async function loadState() {
@@ -110,11 +115,11 @@ function renderBadges() {
   }
 }
 
-function switchTab(tab) {
+async function switchTab(tab) {
   state.tab = tab;
   $$('#nav button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
   $$('.tab').forEach((s) => s.classList.toggle('active', s.id === 'tab-' + tab));
-  render();
+  await render();
 }
 
 async function render() {
@@ -689,4 +694,162 @@ async function renderAdaptation() {
       toast(err.message, 'error');
     }
   });
+}
+
+/* -------------------------------------------------------------- onboarding */
+const TOUR_KEY = 'shopgame_tutorial_v1';
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const TOUR_STEPS = [
+  {
+    tab: 'dashboard',
+    selector: null,
+    title: 'Вы — владелец ларька 🏪',
+    text: 'Цель игры — развить маленький ларёк до магазина и торговой сети. Вы закупаете товар, продаёте его покупателям, следите за остатками и деньгами. Этот короткий тур покажет основные элементы. Его можно пропустить и открыть снова кнопкой «?».',
+  },
+  {
+    tab: 'dashboard',
+    selector: '#tab-dashboard .grid',
+    title: 'Ключевые показатели',
+    text: 'Этап, игровой день, деньги магазина (на закупки и аренду) и личные деньги (то, что вы забрали себе). Это разные счёта — не путайте их.',
+  },
+  {
+    tab: 'dashboard',
+    selector: '#advanceBtn',
+    title: 'Симуляция дней',
+    text: 'Нажмите «Симулировать» — пройдут игровые дни: придут покупатели, пройдут продажи, спишется аренда и сработают правила автозаказа.',
+  },
+  {
+    tab: 'shop',
+    selector: '#tab-shop .table-wrap',
+    title: 'Магазин: остатки и цены',
+    text: 'Здесь видно, сколько товара лежит на полке, закупочную и продажную цену. Если товара нет — продать его нельзя.',
+  },
+  {
+    tab: 'shop',
+    selector: '#withdrawBtn',
+    title: 'Поставка, продажа и вывод',
+    text: '«Поставка» пополняет остаток и списывает деньги магазина. «Продать» уменьшает остаток и увеличивает деньги. «Забрать» переводит деньги магазина в личные — на них можно открыть новый магазин.',
+  },
+  {
+    tab: 'operations',
+    selector: '#tab-operations .table-wrap',
+    title: 'Журнал операций',
+    text: 'Каждая операция объясняет, как изменились остатки и деньги. Таблицу можно искать, фильтровать по типу и товару и листать — удобно сверять большие потоки.',
+  },
+  {
+    tab: 'report',
+    selector: '#tab-report .grid',
+    title: 'Отчёт и сверка',
+    text: 'Отчёт суммирует продажи, поставки, расходы, выводы и итог за период. Блок «Сверка» проверяет: стартовые деньги + все операции = текущие деньги.',
+  },
+  {
+    tab: 'automation',
+    selector: '#tab-automation .table-wrap',
+    title: 'Автоматизация',
+    text: 'Правило заказывает товар, когда остаток опускается ниже порога. В журнале появится операция «Автозаказ», а у правила — день срабатывания.',
+  },
+  {
+    tab: 'adaptation',
+    selector: '#tab-adaptation .table-wrap',
+    title: 'Адаптация спроса',
+    text: 'Система меняет вес спроса по фактическим продажам. «История» показывает «вес до/после», а кнопка сброса возвращает все веса к 1.0. Адаптация влияет только на будущие дни.',
+  },
+  {
+    tab: 'dashboard',
+    selector: '#upgradeBtn',
+    title: 'Развитие: ларёк → магазин → сеть',
+    text: 'Копите деньги и выполняйте условия перехода. На этапе «Сеть» можно открывать новые магазины. Цель — торговая сеть!',
+  },
+];
+
+let tourState = null;
+
+function tourSeen() {
+  try {
+    return localStorage.getItem(TOUR_KEY) === '1';
+  } catch (err) {
+    return true;
+  }
+}
+
+function markTourSeen() {
+  try {
+    localStorage.setItem(TOUR_KEY, '1');
+  } catch (err) {
+    /* storage unavailable — ignore */
+  }
+}
+
+async function startTour() {
+  if (tourState) return;
+  buildTourDom();
+  tourState = { index: 0 };
+  await showTourStep(0);
+}
+
+function buildTourDom() {
+  const backdrop = document.createElement('div');
+  backdrop.className = 'tour-backdrop';
+  const card = document.createElement('div');
+  card.className = 'tour-card';
+  card.innerHTML = `
+    <div class="tour-step"></div>
+    <h3></h3>
+    <p></p>
+    <div class="tour-actions">
+      <button type="button" class="btn tiny secondary" data-tour="skip">Пропустить</button>
+      <button type="button" class="btn tiny secondary" data-tour="prev">Назад</button>
+      <button type="button" class="btn tiny" data-tour="next">Далее</button>
+    </div>`;
+  document.body.appendChild(backdrop);
+  document.body.appendChild(card);
+  card.querySelector('[data-tour="skip"]').addEventListener('click', finishTour);
+  card.querySelector('[data-tour="prev"]').addEventListener('click', () => {
+    if (tourState && tourState.index > 0) showTourStep(tourState.index - 1);
+  });
+  card.querySelector('[data-tour="next"]').addEventListener('click', () => {
+    if (!tourState) return;
+    if (tourState.index >= TOUR_STEPS.length - 1) finishTour();
+    else showTourStep(tourState.index + 1);
+  });
+}
+
+async function showTourStep(index) {
+  if (!tourState) return;
+  tourState.index = index;
+  const step = TOUR_STEPS[index];
+  document.querySelectorAll('.tour-target').forEach((el) => el.classList.remove('tour-target'));
+  if (step.tab && state.tab !== step.tab) {
+    await switchTab(step.tab);
+  }
+  // Let the tab fade-in animation finish so the spotlight stacks above content.
+  await delay(240);
+  const target = step.selector ? document.querySelector(step.selector) : null;
+  const backdrop = document.querySelector('.tour-backdrop');
+  if (backdrop) backdrop.classList.toggle('dim', !target);
+  if (target) {
+    target.classList.add('tour-target');
+    target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+  const card = document.querySelector('.tour-card');
+  if (!card) return;
+  card.querySelector('.tour-step').textContent = `Шаг ${index + 1} из ${TOUR_STEPS.length}`;
+  card.querySelector('h3').textContent = step.title;
+  card.querySelector('p').textContent = step.text;
+  const prev = card.querySelector('[data-tour="prev"]');
+  const next = card.querySelector('[data-tour="next"]');
+  prev.disabled = index === 0;
+  next.textContent = index === TOUR_STEPS.length - 1 ? 'Готово' : 'Далее';
+}
+
+function finishTour() {
+  document.querySelectorAll('.tour-target').forEach((el) => el.classList.remove('tour-target'));
+  const backdrop = document.querySelector('.tour-backdrop');
+  const card = document.querySelector('.tour-card');
+  if (backdrop) backdrop.remove();
+  if (card) card.remove();
+  tourState = null;
+  markTourSeen();
+  toast('Обучение можно открыть кнопкой «?» внизу слева', 'info');
 }

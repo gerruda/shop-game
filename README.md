@@ -40,6 +40,34 @@ go run ./cmd/server --reset          # сбросить прогресс к на
 
 Сборка бинарника: `make build` → `bin/server`.
 
+## Почему Go, а не Python
+
+Бэкенд задачи — это HTTP API, бизнес-логика учёта и SQLite. Для такого профиля Go
+даёт лучший баланс по масштабируемости, скорости и устойчивости:
+
+- **Один бинарник вместо окружения.** `go build` даёт ~15 МБ исполняемый файл
+  (при `CGO_ENABLED=0` — статический, проверено), в который встроен и фронтенд
+  через `embed`. Не нужны интерпретатор, `venv`, `WSGI/ASGI`-сервер и отдельный
+  Node/nginx — меньше точек отказа и воспроизводимое окружение.
+- **Скорость и предсказуемая память.** Компиляция в машинный код, нет GIL:
+  конкурентные запросы обслуживаются горутинами (много соединений при небольшом
+  числе потоков ОС). В простое процесс занимает ~12 МБ RSS (замерено на этом
+  прототипе), а `net/http` из стандартной библиотеки не требует стороннего
+  фреймворка.
+- **Устойчивость под нагрузкой.** Статическая типизация, `go vet` и линтер ловят
+  ошибки на сборке. Пул `database/sql` + мьютекс на критической секции
+  сериализуют запись в SQLite (single-writer), поэтому конкурентные поставки не
+  ломают сверку — это покрыто тестом `TestParallelSupplyKeepsReconciliation`.
+- **Дешёвый цикл проверки.** `go test` гоняет unit/integration/e2e без внешней
+  инфраструктуры; CI поднимает всё за секунды.
+
+Когда Python был бы лучше: если бы ядром были ML/NLP/парсинг, сложная аналитика
+или нужна готовая админка (Django) — там экосистема Python сильнее, а скорость
+разработки выше. Для API + учёт + SQLite + встроенный SPA Go выигрывает по
+эксплуатационным свойствам, оставаясь достаточно простым. Вакансия упоминает
+Python как навык; стек выбран под задачу, а доменная логика (`internal/engine`)
+от языка не зависит.
+
 ## Что реализовано (по пунктам задания)
 
 | Пункт задания | Где |
@@ -54,11 +82,15 @@ go run ./cmd/server --reset          # сбросить прогресс к на
 | Адаптация одной из систем по данным | адаптация спроса, `internal/engine/demand.go` |
 | Сохранение прогресса | SQLite `data/game.db` |
 | Визуальный стиль и адаптивность | `internal/web/assets` (тёмная тема, сетка → столбик на узком экране) |
+| Обучение новых игроков | интерактивный тур на 10 шагов + кнопка «?» (`internal/web/assets/app.js`) |
+| Логи и метрики | JSON-логи (`slog`), `GET /metrics` Prometheus (`internal/obs`) |
 
 ## Экраны
 
 | Экран | Скриншот |
 |---|---|
+| Онбординг (первый запуск) | `docs/screenshots/00-onboarding.png` |
+| Онбординг: подсветка элемента | `docs/screenshots/00-onboarding-step.png` |
 | Дашборд | `docs/screenshots/01-dashboard.png` |
 | Магазин | `docs/screenshots/02-shop.png` |
 | Журнал операций | `docs/screenshots/03-operations.png` |
@@ -66,6 +98,20 @@ go run ./cmd/server --reset          # сбросить прогресс к на
 | Автоматизация | `docs/screenshots/05-automation.png` |
 | Адаптация спроса | `docs/screenshots/06-adaptation.png` |
 | История адаптации | `docs/screenshots/07-adaptation-history.png` |
+
+## Обучение (онбординг)
+
+При первом запуске открывается интерактивный тур из 10 шагов: суть игры,
+ключевые показатели, симуляция дней, поставки/продажи/вывод, журнал, отчёт со
+сверкой, автоматизация, адаптация и развитие этапов. Нужный экран открывается
+сам, целевой элемент подсвечивается.
+
+- Тур показывается один раз; факт просмотра хранится в `localStorage`
+  (`shopgame_tutorial_v1`).
+- Кнопка «?» внизу слева открывает обучение повторно в любой момент.
+- «Пропустить» закрывает тур, не мешая играть.
+
+![Онбординг](docs/screenshots/00-onboarding.png)
 
 ## Логика и инварианты
 
@@ -133,8 +179,59 @@ go run ./cmd/server --reset          # сбросить прогресс к на
 | POST | `/api/adaptation/reset` | сброс адаптации |
 | GET | `/api/reports/period?shop_id=&from=&to=` | отчёт по типам и сверка |
 | GET | `/healthz` | проверка живости |
+| GET | `/metrics` | метрики Prometheus (text exposition) |
 
 Ошибки — JSON `{"error": "<код>", "message": "...", "details": {...}}`.
+
+## Обсервабилити: логи и метрики
+
+Сервис из коробки отдаёт структурированные логи и метрики Prometheus — без
+внешних библиотек (`internal/obs`).
+
+### Единый формат логов
+
+Все логи — JSON (`slog`), одна строка на событие, одинаковый набор полей:
+
+| Поле | Где | Смысл |
+|---|---|---|
+| `time`, `level`, `msg`, `service` | всегда | базовые поля `slog` |
+| `request_id` | HTTP и бизнес-события | идентификатор запроса, он же в ответе `X-Request-ID` |
+| `method`, `path`, `route`, `status`, `duration_ms` | access log | один лог на каждый HTTP-запрос |
+| `type`, `shop_id`, `product_id`, `qty`, `amount` | бизнес-события | применённая операция |
+| `days`, `operations`, `day` | симуляция | итог `advance-day` |
+
+Access log пишется middleware один раз на запрос; `route` — шаблон маршрута
+(`GET /api/shops/{id}/supply`), а не сырой URL: это низкая кардинальность для
+метрик и поиска.
+
+### Метрики Prometheus
+
+Эндпоинт `GET /metrics` (text exposition format `0.0.4`):
+
+| Метрика | Тип | Метки |
+|---|---|---|
+| `shop_http_requests_total` | counter | `method`, `route`, `status` |
+| `shop_http_request_duration_seconds` | histogram | `method`, `route` |
+| `shop_operations_total` | counter | `type` (`supply`, `sale`, `auto_order`, …) |
+| `shop_errors_total` | counter | `code` (`insufficient_funds`, `not_found`, …) |
+| `shop_simulated_days_total` | counter | — |
+| `shop_events_total` | counter | `event` (`upgrade`, `open_shop`, `rule_created`, …) |
+
+Пример `prometheus.yml`:
+
+```yaml
+scrape_configs:
+  - job_name: shop-game
+    scrape_interval: 15s
+    static_configs:
+      - targets: ["localhost:8080"]
+```
+
+Что смотреть в первую очередь: долю `5xx` в `shop_http_requests_total`,
+p95 `shop_http_request_duration_seconds`, рост `shop_errors_total` и
+`shop_simulated_days_total` (нагрузка симуляции). Метрики in-memory на процесс:
+при нескольких инстансах нужно скрейпить каждый; `/metrics` в прототипе не
+закрыт авторизацией — в продакшене его стоит спрятать за сетью/ingress.
 
 ## Качество: статика, тесты, покрытие
 
@@ -156,7 +253,7 @@ make ci                # fmt-check + build + vet + lint + все тесты + п
 |---|---|---|
 | Unit (`engine`, `domain`) | ≥ 70% | **94%** |
 | Integration (`store`, `api`) | ≥ 40% | **71%** |
-| E2E (`test/e2e`, `-coverpkg=./internal/...`) | ≥ 40% | **58%** |
+| E2E (`test/e2e`, `-coverpkg=./internal/...`) | ≥ 40% | **60%** |
 
 CI — `.github/workflows/ci.yml`: формат, сборка, vet, `go mod tidy`, golangci-lint,
 все три набора тестов и пороги покрытия на `push`/`pull_request`.
@@ -170,6 +267,7 @@ shop-game/
   internal/store/             # SQLite: миграции, сид, CRUD, атомарный Apply
   internal/engine/            # чистая бизнес-логика: поставки/продажи/этапы/адаптация/симуляция
   internal/api/               # REST-хендлеры, DTO, JSON-ошибки
+  internal/obs/               # JSON-логи, request id, Prometheus-метрики
   internal/web/assets/        # index.html, style.css, app.js (embed)
   migrations/001_init.sql     # схема БД (+ embed.go)
   test/e2e/                   # сквозные сценарии по HTTP
