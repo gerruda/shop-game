@@ -45,7 +45,7 @@ fmt:
 	gofmt -w $(FMT_DIRS)
 
 fmt-check:
-	@out=$$(gofmt -l $(FMT_DIRS)); if [ -n "$$out" ]; then echo "gofmt required for:"; echo "$$out"; exit 1; fi
+	@out=$$(gofmt -l $(FMT_DIRS)) || { echo "gofmt failed (exit $$?)"; exit 1; }; if [ -n "$$out" ]; then echo "gofmt required for:"; echo "$$out"; exit 1; fi
 
 vet:
 	$(GO) vet ./...

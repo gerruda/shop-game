@@ -120,84 +120,86 @@ func UpgradeRequirement(target Stage) (money int64, minDay int, ok bool) {
 
 // Game is the single persisted save.
 type Game struct {
-	ID          int64
-	Stage       Stage
-	Day         int
-	PlayerMoney int64
-	CreatedAt   time.Time
+	ID          int64     `json:"id"`
+	Stage       Stage     `json:"stage"`
+	Day         int       `json:"day"`
+	PlayerMoney int64     `json:"player_money"`
+	CreatedAt   time.Time `json:"created_at"`
 }
 
 // Shop is one point of sale owned by the player.
 type Shop struct {
-	ID        int64
-	Name      string
-	Kind      string
-	OpenedDay int
-	Money     int64
+	ID           int64  `json:"id"`
+	Name         string `json:"name"`
+	Kind         string `json:"kind"`
+	OpenedDay    int    `json:"opened_day"`
+	Money        int64  `json:"money"`
+	InitialMoney int64  `json:"initial_money"`
 }
 
 // Product is an item in the catalog.
 type Product struct {
-	ID                 int64
-	Name               string
-	Unit               string
-	BuyPrice           int64
-	SellPrice          int64
-	Category           string
-	AvailableFromStage Stage
+	ID                 int64  `json:"id"`
+	Name               string `json:"name"`
+	Unit               string `json:"unit"`
+	BuyPrice           int64  `json:"buy_price"`
+	SellPrice          int64  `json:"sell_price"`
+	Category           string `json:"category"`
+	AvailableFromStage Stage  `json:"available_from_stage"`
 }
 
 // Inventory is the current stock of one product in one shop.
 type Inventory struct {
-	ShopID    int64
-	ProductID int64
-	Qty       int
+	ShopID    int64 `json:"shop_id"`
+	ProductID int64 `json:"product_id"`
+	Qty       int   `json:"qty"`
 }
 
 // Operation is an immutable ledger entry. Amount is signed:
 // sale is positive; supply/expense/withdrawal/auto_order are negative.
 type Operation struct {
-	ID           int64
-	ShopID       int64
-	Type         OperationType
-	ProductID    *int64
-	Qty          int
-	UnitPrice    int64
-	Amount       int64
-	Counterparty string
-	Day          int
-	CreatedAt    time.Time
-	Note         string
+	ID           int64         `json:"id"`
+	ShopID       int64         `json:"shop_id"`
+	Type         OperationType `json:"type"`
+	ProductID    *int64        `json:"product_id,omitempty"`
+	Qty          int           `json:"qty"`
+	UnitPrice    int64         `json:"unit_price"`
+	Amount       int64         `json:"amount"`
+	Counterparty string        `json:"counterparty"`
+	Day          int           `json:"day"`
+	CreatedAt    time.Time     `json:"created_at"`
+	Note         string        `json:"note"`
 }
 
 // AutomationRule reorders a product when its stock drops below MinStock.
 type AutomationRule struct {
-	ID               int64
-	ShopID           int64
-	ProductID        int64
-	MinStock         int
-	OrderQty         int
-	Enabled          bool
-	LastTriggeredDay *int
-	LastTriggeredAt  *time.Time
+	ID               int64      `json:"id"`
+	ShopID           int64      `json:"shop_id"`
+	ProductID        int64      `json:"product_id"`
+	MinStock         int        `json:"min_stock"`
+	OrderQty         int        `json:"order_qty"`
+	Enabled          bool       `json:"enabled"`
+	LastTriggeredDay *int       `json:"last_triggered_day,omitempty"`
+	LastTriggeredAt  *time.Time `json:"last_triggered_at,omitempty"`
 }
 
 // DemandModel holds the adaptive demand parameters of a product.
 type DemandModel struct {
-	ProductID  int64
-	BaseDemand float64
-	Weight     float64
-	UpdatedDay int
+	ProductID  int64   `json:"product_id"`
+	BaseDemand float64 `json:"base_demand"`
+	Weight     float64 `json:"weight"`
+	Window     int     `json:"window"`
+	UpdatedDay int     `json:"updated_day"`
 }
 
 // DemandHistoryEntry records how a day's sales changed the demand weight.
 type DemandHistoryEntry struct {
-	ID           int64
-	ProductID    int64
-	Day          int
-	SoldQty      int
-	WeightBefore float64
-	WeightAfter  float64
+	ID           int64   `json:"id"`
+	ProductID    int64   `json:"product_id"`
+	Day          int     `json:"day"`
+	SoldQty      int     `json:"sold_qty"`
+	WeightBefore float64 `json:"weight_before"`
+	WeightAfter  float64 `json:"weight_after"`
 }
 
 // ValidationError describes a single invalid field.
@@ -209,9 +211,6 @@ type ValidationError struct {
 func (e *ValidationError) Error() string {
 	return e.Field + ": " + e.Message
 }
-
-// ErrValidation is a sentinel for errors.Is checks.
-var ErrValidation = errors.New("validation error")
 
 // isFieldError helps tests assert a specific field failed validation.
 func isFieldError(err error, field string) bool {

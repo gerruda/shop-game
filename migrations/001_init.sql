@@ -3,18 +3,19 @@ PRAGMA journal_mode = WAL;
 
 CREATE TABLE IF NOT EXISTS game (
     id           INTEGER PRIMARY KEY CHECK (id = 1),
-    stage        TEXT    NOT NULL DEFAULT 'stall',
+    stage        TEXT    NOT NULL DEFAULT 'stall' CHECK (stage IN ('stall', 'store', 'network')),
     day          INTEGER NOT NULL DEFAULT 1,
     player_money INTEGER NOT NULL DEFAULT 0,
     created_at   TEXT    NOT NULL DEFAULT (datetime('now'))
 );
 
 CREATE TABLE IF NOT EXISTS shop (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    name       TEXT    NOT NULL,
-    kind       TEXT    NOT NULL DEFAULT 'stall',
-    opened_day INTEGER NOT NULL DEFAULT 1,
-    money      INTEGER NOT NULL DEFAULT 0 CHECK (money >= 0)
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    name          TEXT    NOT NULL,
+    kind          TEXT    NOT NULL DEFAULT 'stall' CHECK (kind IN ('stall', 'store')),
+    opened_day    INTEGER NOT NULL DEFAULT 1,
+    money         INTEGER NOT NULL DEFAULT 0 CHECK (money >= 0),
+    initial_money INTEGER NOT NULL DEFAULT 0 CHECK (initial_money >= 0)
 );
 
 CREATE TABLE IF NOT EXISTS product (
@@ -24,7 +25,7 @@ CREATE TABLE IF NOT EXISTS product (
     buy_price            INTEGER NOT NULL CHECK (buy_price >= 0),
     sell_price           INTEGER NOT NULL CHECK (sell_price > 0),
     category             TEXT    NOT NULL DEFAULT 'прочее',
-    available_from_stage TEXT    NOT NULL DEFAULT 'stall'
+    available_from_stage TEXT    NOT NULL DEFAULT 'stall' CHECK (available_from_stage IN ('stall', 'store', 'network'))
 );
 
 CREATE TABLE IF NOT EXISTS inventory (
@@ -37,7 +38,7 @@ CREATE TABLE IF NOT EXISTS inventory (
 CREATE TABLE IF NOT EXISTS operation (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     shop_id      INTEGER NOT NULL REFERENCES shop(id),
-    type         TEXT    NOT NULL,
+    type         TEXT    NOT NULL CHECK (type IN ('supply', 'sale', 'expense', 'withdrawal', 'auto_order', 'transfer')),
     product_id   INTEGER REFERENCES product(id),
     qty          INTEGER NOT NULL DEFAULT 0,
     unit_price   INTEGER NOT NULL DEFAULT 0,
@@ -67,6 +68,7 @@ CREATE TABLE IF NOT EXISTS demand_model (
     product_id  INTEGER PRIMARY KEY REFERENCES product(id),
     base_demand REAL    NOT NULL DEFAULT 5,
     weight      REAL    NOT NULL DEFAULT 1,
+    window      INTEGER NOT NULL DEFAULT 7 CHECK (window > 0),
     updated_day INTEGER NOT NULL DEFAULT 1
 );
 

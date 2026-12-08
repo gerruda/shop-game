@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 
 	"shopgame/internal/domain"
 )
@@ -27,8 +28,31 @@ func (s *Store) Apply(ctx context.Context, p Plan) (int64, error) {
 		return 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	id, err := applyTx(ctx, tx, p)
+	if err != nil {
+		return 0, err
+	}
+	return id, tx.Commit()
+}
 
+// ApplyAll persists several plans in one transaction (used for whole game days).
+func (s *Store) ApplyAll(ctx context.Context, plans []Plan) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, p := range plans {
+		if _, err := applyTx(ctx, tx, p); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func applyTx(ctx context.Context, tx *sql.Tx, p Plan) (int64, error) {
 	var opID int64
+	var err error
 	if p.Operation.Type != "" {
 		opID, err = insertOperation(ctx, tx, &p.Operation)
 		if err != nil {
@@ -65,5 +89,5 @@ func (s *Store) Apply(ctx context.Context, p Plan) (int64, error) {
 			return 0, err
 		}
 	}
-	return opID, tx.Commit()
+	return opID, nil
 }

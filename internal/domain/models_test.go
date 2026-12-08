@@ -1,9 +1,6 @@
 package domain
 
-import (
-	"errors"
-	"testing"
-)
+import "testing"
 
 func TestStageValid(t *testing.T) {
 	for _, s := range []Stage{StageStall, StageStore, StageNetwork} {
@@ -195,11 +192,5 @@ func TestOperationValidate(t *testing.T) {
 		if err := o.Validate(); err == nil {
 			t.Errorf("case %d: expected validation error", i)
 		}
-	}
-}
-
-func TestErrValidationIsExported(t *testing.T) {
-	if !errors.Is(ErrValidation, ErrValidation) {
-		t.Fatal("sentinel error broken")
 	}
 }

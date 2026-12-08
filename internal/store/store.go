@@ -131,7 +131,7 @@ func (s *Store) Seed(ctx context.Context) error {
 		return fmt.Errorf("seed game: %w", err)
 	}
 	res, err := tx.ExecContext(ctx,
-		`INSERT INTO shop (name, kind, opened_day, money) VALUES (?, 'stall', 1, 5000)`,
+		`INSERT INTO shop (name, kind, opened_day, money, initial_money) VALUES (?, 'stall', 1, 5000, 5000)`,
 		"Ларёк у дома")
 	if err != nil {
 		return fmt.Errorf("seed shop: %w", err)
@@ -173,7 +173,7 @@ func (s *Store) Seed(ctx context.Context) error {
 			return fmt.Errorf("seed inventory: %w", err)
 		}
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO demand_model (product_id, base_demand, weight, updated_day) VALUES (?, ?, 1.0, 1)`,
+			`INSERT INTO demand_model (product_id, base_demand, weight, window, updated_day) VALUES (?, ?, 1.0, 7, 1)`,
 			pid, p.baseDemand); err != nil {
 			return fmt.Errorf("seed demand: %w", err)
 		}

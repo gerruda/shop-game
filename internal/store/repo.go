@@ -66,8 +66,8 @@ func (s *Store) GetShop(ctx context.Context, id int64) (*domain.Shop, error) {
 func getShop(ctx context.Context, q queryer, id int64) (*domain.Shop, error) {
 	var sh domain.Shop
 	err := q.QueryRowContext(ctx,
-		`SELECT id, name, kind, opened_day, money FROM shop WHERE id = ?`, id).
-		Scan(&sh.ID, &sh.Name, &sh.Kind, &sh.OpenedDay, &sh.Money)
+		`SELECT id, name, kind, opened_day, money, initial_money FROM shop WHERE id = ?`, id).
+		Scan(&sh.ID, &sh.Name, &sh.Kind, &sh.OpenedDay, &sh.Money, &sh.InitialMoney)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return nil, ErrNotFound
@@ -79,7 +79,7 @@ func getShop(ctx context.Context, q queryer, id int64) (*domain.Shop, error) {
 
 func (s *Store) ListShops(ctx context.Context) ([]domain.Shop, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, name, kind, opened_day, money FROM shop ORDER BY id`)
+		`SELECT id, name, kind, opened_day, money, initial_money FROM shop ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +87,7 @@ func (s *Store) ListShops(ctx context.Context) ([]domain.Shop, error) {
 	var out []domain.Shop
 	for rows.Next() {
 		var sh domain.Shop
-		if err := rows.Scan(&sh.ID, &sh.Name, &sh.Kind, &sh.OpenedDay, &sh.Money); err != nil {
+		if err := rows.Scan(&sh.ID, &sh.Name, &sh.Kind, &sh.OpenedDay, &sh.Money, &sh.InitialMoney); err != nil {
 			return nil, err
 		}
 		out = append(out, sh)
@@ -100,9 +100,12 @@ func (s *Store) InsertShop(ctx context.Context, sh *domain.Shop) (int64, error) 
 }
 
 func insertShop(ctx context.Context, q queryer, sh *domain.Shop) (int64, error) {
+	if sh.InitialMoney == 0 {
+		sh.InitialMoney = sh.Money
+	}
 	res, err := q.ExecContext(ctx,
-		`INSERT INTO shop (name, kind, opened_day, money) VALUES (?, ?, ?, ?)`,
-		sh.Name, sh.Kind, sh.OpenedDay, sh.Money)
+		`INSERT INTO shop (name, kind, opened_day, money, initial_money) VALUES (?, ?, ?, ?, ?)`,
+		sh.Name, sh.Kind, sh.OpenedDay, sh.Money, sh.InitialMoney)
 	if err != nil {
 		return 0, err
 	}
@@ -479,8 +482,8 @@ func (s *Store) DeleteRule(ctx context.Context, id int64) error {
 func (s *Store) GetDemandModel(ctx context.Context, productID int64) (*domain.DemandModel, error) {
 	var d domain.DemandModel
 	err := s.db.QueryRowContext(ctx,
-		`SELECT product_id, base_demand, weight, updated_day FROM demand_model WHERE product_id = ?`,
-		productID).Scan(&d.ProductID, &d.BaseDemand, &d.Weight, &d.UpdatedDay)
+		`SELECT product_id, base_demand, weight, window, updated_day FROM demand_model WHERE product_id = ?`,
+		productID).Scan(&d.ProductID, &d.BaseDemand, &d.Weight, &d.Window, &d.UpdatedDay)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return nil, ErrNotFound
@@ -492,7 +495,7 @@ func (s *Store) GetDemandModel(ctx context.Context, productID int64) (*domain.De
 
 func (s *Store) ListDemandModels(ctx context.Context) ([]domain.DemandModel, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT product_id, base_demand, weight, updated_day FROM demand_model ORDER BY product_id`)
+		`SELECT product_id, base_demand, weight, window, updated_day FROM demand_model ORDER BY product_id`)
 	if err != nil {
 		return nil, err
 	}
@@ -500,7 +503,7 @@ func (s *Store) ListDemandModels(ctx context.Context) ([]domain.DemandModel, err
 	var out []domain.DemandModel
 	for rows.Next() {
 		var d domain.DemandModel
-		if err := rows.Scan(&d.ProductID, &d.BaseDemand, &d.Weight, &d.UpdatedDay); err != nil {
+		if err := rows.Scan(&d.ProductID, &d.BaseDemand, &d.Weight, &d.Window, &d.UpdatedDay); err != nil {
 			return nil, err
 		}
 		out = append(out, d)
@@ -514,10 +517,11 @@ func (s *Store) UpsertDemandModel(ctx context.Context, d *domain.DemandModel) er
 
 func upsertDemand(ctx context.Context, q queryer, d domain.DemandModel) error {
 	_, err := q.ExecContext(ctx,
-		`INSERT INTO demand_model (product_id, base_demand, weight, updated_day) VALUES (?, ?, ?, ?)
+		`INSERT INTO demand_model (product_id, base_demand, weight, window, updated_day) VALUES (?, ?, ?, ?, ?)
 		 ON CONFLICT(product_id) DO UPDATE SET
-		   base_demand = excluded.base_demand, weight = excluded.weight, updated_day = excluded.updated_day`,
-		d.ProductID, d.BaseDemand, d.Weight, d.UpdatedDay)
+		   base_demand = excluded.base_demand, weight = excluded.weight,
+		   window = excluded.window, updated_day = excluded.updated_day`,
+		d.ProductID, d.BaseDemand, d.Weight, d.Window, d.UpdatedDay)
 	return err
 }
 
